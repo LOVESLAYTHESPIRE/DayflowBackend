@@ -57,12 +57,12 @@ class AiController(
     fun chat(@RequestBody request: ChatRequest): ResponseEntity<Any> {
         return try {
             val user = userService.getUser(request.userId)
-            val allTasks = taskService.getAllTasks(request.userId)
+            val allTasks = taskService.getTasksForDate(request.userId, LocalDate.now())
             val context = if (allTasks.isEmpty()) {
-                "У пользователя пока нет задач."
+                "У пользователя пока нет задач на сегодня."
             } else {
                 allTasks.joinToString("\n") {
-                    "- ${it.title} (${it.timeSlot}, ${it.tag}, ${if (it.isDone) "выполнено" else "не выполнено"})"
+                    "- [ID:${it.id}] ${it.title} (${it.timeSlot}, ${it.tag}, ${if (it.isDone) "✅ выполнено" else "⬜ не выполнено"})"
                 }
             }
 
@@ -74,16 +74,24 @@ class AiController(
 
             aiResponse.actions.forEach { action ->
                 when (action.type) {
+                    "clear_all" -> {
+                        allTasks.forEach { task ->
+                            taskService.deleteTask(task.id)
+                            deletedTasks.add(task.title)
+                        }
+                    }
                     "create_task" -> {
-                        val task = taskService.createTask(
-                            userId = request.userId,
-                            title = action.title,
-                            description = action.description,
-                            timeSlot = action.timeSlot,
-                            tag = action.tag.ifEmpty { "Продуктивность" },
-                            date = LocalDate.now()
-                        )
-                        createdTasks.add(task.toResponse())
+                        if (action.title.isNotBlank()) {
+                            val task = taskService.createTask(
+                                userId = request.userId,
+                                title = action.title,
+                                description = action.description,
+                                timeSlot = action.timeSlot.ifEmpty { "09:00 – 10:00" },
+                                tag = action.tag.ifEmpty { "Продуктивность" },
+                                date = LocalDate.now()
+                            )
+                            createdTasks.add(task.toResponse())
+                        }
                     }
                     "complete_task" -> {
                         val task = allTasks.find {
