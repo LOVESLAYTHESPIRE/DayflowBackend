@@ -121,7 +121,12 @@ class AiController(
                 deletedTasks = deletedTasks
             ))
         } catch (e: Exception) {
-            ResponseEntity.badRequest().body(mapOf("error" to e.message))
+            val errorMessage = when {
+                e.message?.contains("429") == true -> "AI сейчас перегружен. Попробуй через минуту."
+                e.message?.contains("timeout") == true -> "AI долго думает. Попробуй ещё раз."
+                else -> "Произошла ошибка. Попробуй позже."
+            }
+            ResponseEntity.ok(ChatResponse(reply = errorMessage))
         }
     }
 }
