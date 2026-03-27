@@ -15,8 +15,9 @@ class GeminiService(
         .baseUrl("https://generativelanguage.googleapis.com")
         .build()
 
-    private val objectMapper = ObjectMapper()
-
+    private val objectMapper = ObjectMapper().apply {
+        configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+    }
     fun generateDayPlan(interests: List<String>, energyLevel: String): List<GeneratedTask> {
         val prompt = """
             Ты — AI-планировщик дня. Составь план дня из 5-7 задач.
