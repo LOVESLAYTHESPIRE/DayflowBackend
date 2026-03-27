@@ -3,10 +3,9 @@ spring:
     name: DayflowBackend
 
   datasource:
-    url: jdbc:postgresql://localhost:5432/dayflow
-    driver-class-name: org.postgresql.Driver
-    username: postgres
-    password: 1234
+    url: jdbc:${DATABASE_URL:postgresql://localhost:5432/dayflow}
+    username: ${PGUSER:postgres}
+    password: ${PGPASSWORD:1234}
 
   jpa:
     hibernate:
@@ -15,7 +14,7 @@ spring:
     open-in-view: false
 
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 gemini:
-  api-key: AIzaSyDwwaUIDfZ0wpmJ-GTNMAIQyUEELjkdabw
+  api-key: ${GEMINI_API_KEY:AIzaSyDwwaUIDfZ0wpmJ-GTNMAIQyUEELjkdabw}
