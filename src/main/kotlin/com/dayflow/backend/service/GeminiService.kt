@@ -42,30 +42,11 @@ class GeminiService(
             - Задачи по 30-90 минут
         """.trimIndent()
 
-        val requestBody = mapOf(
-            "contents" to listOf(
-                mapOf(
-                    "parts" to listOf(
-                        mapOf("text" to prompt)
-                    )
-                )
-            )
-        )
-
-        val response = webClient.post()
-            .uri("/v1beta/models/gemini-2.5-flash-lite:generateContent?key=$apiKey")
-            .header("Content-Type", "application/json")
-            .bodyValue(requestBody)
-            .retrieve()
-            .bodyToMono(String::class.java)
-            .block() ?: throw RuntimeException("Пустой ответ от Gemini")
-
-        return parseGeminiResponse(response)
+        return parseTasksResponse(callGemini(prompt))
     }
 
     fun generateGoalSteps(goalTitle: String, deadline: String?): List<GeneratedStep> {
         val deadlineText = if (deadline != null) "Дедлайн: $deadline" else "Без конкретного дедлайна"
-
         val prompt = """
             Разбей цель на 3-5 конкретных шагов.
             
@@ -82,39 +63,49 @@ class GeminiService(
             ]
         """.trimIndent()
 
-        val requestBody = mapOf(
-            "contents" to listOf(
-                mapOf(
-                    "parts" to listOf(
-                        mapOf("text" to prompt)
-                    )
-                )
-            )
-        )
-
-        val response = webClient.post()
-            .uri("/v1beta/models/gemini-2.5-flash-lite:generateContent?key=$apiKey")
-            .header("Content-Type", "application/json")
-            .bodyValue(requestBody)
-            .retrieve()
-            .bodyToMono(String::class.java)
-            .block() ?: throw RuntimeException("Пустой ответ от Gemini")
-
-        return parseGoalStepsResponse(response)
+        return parseStepsResponse(callGemini(prompt))
     }
 
-    fun chat(message: String, context: String): String {
+    fun chatWithActions(message: String, context: String): ChatAiResponse {
         val prompt = """
-            Ты — AI-помощник в таск-менеджере Dayflow.
+            Ты — AI-помощник в таск-менеджере Dayflow. Отвечай на русском языке.
             
-            Контекст задач пользователя:
+            Текущие задачи пользователя:
             $context
             
             Сообщение пользователя: $message
             
-            Ответь коротко и по делу на русском языке.
+            Проанализируй сообщение. Если пользователь просит создать, добавить, перенести или изменить задачу — верни JSON с действием.
+            Если просто разговор — верни JSON только с текстовым ответом.
+            
+            Ответь СТРОГО в формате JSON, без markdown, без пояснений:
+            {
+              "reply": "Твой текстовый ответ пользователю",
+              "actions": [
+                {
+                  "type": "create_task",
+                  "title": "Название задачи",
+                  "description": "Описание",
+                  "timeSlot": "HH:MM – HH:MM",
+                  "tag": "Категория"
+                }
+              ]
+            }
+            
+            Типы действий:
+            - "create_task" — создать новую задачу (обязательно title, timeSlot, tag)
+            - "complete_task" — отметить задачу выполненной (обязательно title — название существующей задачи)
+            - "delete_task" — удалить задачу (обязательно title — название существующей задачи)
+            
+            Если действий нет — верни пустой массив actions: []
+            Теги: Продуктивность, Учёба, Здоровье, Творчество, Чтение, Медитация, Проекты, Питание
         """.trimIndent()
 
+        val response = callGemini(prompt)
+        return parseChatResponse(response)
+    }
+
+    private fun callGemini(prompt: String): String {
         val requestBody = mapOf(
             "contents" to listOf(
                 mapOf(
@@ -125,27 +116,35 @@ class GeminiService(
             )
         )
 
-        val response = webClient.post()
+        return webClient.post()
             .uri("/v1beta/models/gemini-2.5-flash-lite:generateContent?key=$apiKey")
             .header("Content-Type", "application/json")
             .bodyValue(requestBody)
             .retrieve()
             .bodyToMono(String::class.java)
             .block() ?: throw RuntimeException("Пустой ответ от Gemini")
-
-        return extractTextFromResponse(response)
     }
 
-    private fun parseGeminiResponse(response: String): List<GeneratedTask> {
+    private fun parseTasksResponse(response: String): List<GeneratedTask> {
         val text = extractTextFromResponse(response)
         val cleanJson = text.replace("```json", "").replace("```", "").trim()
         return objectMapper.readValue(cleanJson)
     }
 
-    private fun parseGoalStepsResponse(response: String): List<GeneratedStep> {
+    private fun parseStepsResponse(response: String): List<GeneratedStep> {
         val text = extractTextFromResponse(response)
         val cleanJson = text.replace("```json", "").replace("```", "").trim()
         return objectMapper.readValue(cleanJson)
+    }
+
+    private fun parseChatResponse(response: String): ChatAiResponse {
+        val text = extractTextFromResponse(response)
+        val cleanJson = text.replace("```json", "").replace("```", "").trim()
+        return try {
+            objectMapper.readValue(cleanJson)
+        } catch (e: Exception) {
+            ChatAiResponse(reply = text, actions = emptyList())
+        }
     }
 
     private fun extractTextFromResponse(response: String): String {
@@ -168,4 +167,17 @@ data class GeneratedStep(
     val stepNumber: Int = 0,
     val title: String = "",
     val deadline: String = ""
+)
+
+data class ChatAction(
+    val type: String = "",
+    val title: String = "",
+    val description: String = "",
+    val timeSlot: String = "",
+    val tag: String = ""
+)
+
+data class ChatAiResponse(
+    val reply: String = "",
+    val actions: List<ChatAction> = emptyList()
 )

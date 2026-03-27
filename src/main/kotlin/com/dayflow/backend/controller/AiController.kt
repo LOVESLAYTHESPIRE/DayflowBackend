@@ -14,7 +14,10 @@ data class ChatRequest(
 )
 
 data class ChatResponse(
-    val reply: String
+    val reply: String,
+    val createdTasks: List<TaskResponse> = emptyList(),
+    val completedTasks: List<String> = emptyList(),
+    val deletedTasks: List<String> = emptyList()
 )
 
 @RestController
@@ -53,13 +56,62 @@ class AiController(
     @PostMapping("/chat")
     fun chat(@RequestBody request: ChatRequest): ResponseEntity<Any> {
         return try {
-            val tasks = taskService.getAllTasks(request.userId)
-            val context = tasks.joinToString("\n") {
-                "- ${it.title} (${it.timeSlot}, ${it.tag}, ${if (it.isDone) "выполнено" else "не выполнено"})"
+            val user = userService.getUser(request.userId)
+            val allTasks = taskService.getAllTasks(request.userId)
+            val context = if (allTasks.isEmpty()) {
+                "У пользователя пока нет задач."
+            } else {
+                allTasks.joinToString("\n") {
+                    "- ${it.title} (${it.timeSlot}, ${it.tag}, ${if (it.isDone) "выполнено" else "не выполнено"})"
+                }
             }
 
-            val reply = geminiService.chat(request.message, context)
-            ResponseEntity.ok(ChatResponse(reply))
+            val aiResponse = geminiService.chatWithActions(request.message, context)
+
+            val createdTasks = mutableListOf<TaskResponse>()
+            val completedTasks = mutableListOf<String>()
+            val deletedTasks = mutableListOf<String>()
+
+            aiResponse.actions.forEach { action ->
+                when (action.type) {
+                    "create_task" -> {
+                        val task = taskService.createTask(
+                            userId = request.userId,
+                            title = action.title,
+                            description = action.description,
+                            timeSlot = action.timeSlot,
+                            tag = action.tag.ifEmpty { "Продуктивность" },
+                            date = LocalDate.now()
+                        )
+                        createdTasks.add(task.toResponse())
+                    }
+                    "complete_task" -> {
+                        val task = allTasks.find {
+                            it.title.contains(action.title, ignoreCase = true) && !it.isDone
+                        }
+                        if (task != null) {
+                            taskService.toggleTask(task.id)
+                            completedTasks.add(task.title)
+                        }
+                    }
+                    "delete_task" -> {
+                        val task = allTasks.find {
+                            it.title.contains(action.title, ignoreCase = true)
+                        }
+                        if (task != null) {
+                            taskService.deleteTask(task.id)
+                            deletedTasks.add(task.title)
+                        }
+                    }
+                }
+            }
+
+            ResponseEntity.ok(ChatResponse(
+                reply = aiResponse.reply,
+                createdTasks = createdTasks,
+                completedTasks = completedTasks,
+                deletedTasks = deletedTasks
+            ))
         } catch (e: Exception) {
             ResponseEntity.badRequest().body(mapOf("error" to e.message))
         }
