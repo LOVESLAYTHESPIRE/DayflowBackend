@@ -3,7 +3,7 @@ spring:
     name: DayflowBackend
 
   datasource:
-    url: jdbc:${DATABASE_URL:postgresql://localhost:5432/dayflow}
+    url: jdbc:postgresql://${PGHOST:localhost}:${PGPORT:5432}/${PGDATABASE:dayflow}
     username: ${PGUSER:postgres}
     password: ${PGPASSWORD:1234}
 
