@@ -18,6 +18,11 @@ class GoalService(
         return goalRepository.findByUserId(userId)
     }
 
+    fun getGoalById(goalId: Long): Goal {
+        return goalRepository.findById(goalId)
+            .orElseThrow { RuntimeException("Цель не найдена") }
+    }
+
     fun createGoal(userId: Long, title: String, deadline: String?): Goal {
         val user = userRepository.findById(userId)
             .orElseThrow { RuntimeException("Пользователь не найден") }
@@ -49,6 +54,15 @@ class GoalService(
         val step = goalStepRepository.findById(stepId)
             .orElseThrow { RuntimeException("Шаг не найден") }
         val updated = step.copy(isDone = !step.isDone)
-        return goalStepRepository.save(updated)
+        goalStepRepository.save(updated)
+
+        // Пересчитываем прогресс цели
+        val goal = step.goal ?: return updated
+        val allSteps = goalStepRepository.findByGoalId(goal.id)
+        val doneCount = allSteps.count { if (it.id == stepId) !step.isDone else it.isDone }
+        val progress = if (allSteps.isNotEmpty()) doneCount.toFloat() / allSteps.size else 0f
+        goalRepository.save(goal.copy(progress = progress))
+
+        return updated
     }
 }

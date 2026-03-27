@@ -2,6 +2,7 @@ package com.dayflow.backend.controller
 
 import com.dayflow.backend.model.Goal
 import com.dayflow.backend.model.GoalStep
+import com.dayflow.backend.service.GeminiService
 import com.dayflow.backend.service.GoalService
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
@@ -57,7 +58,10 @@ fun GoalStep.toResponse() = GoalStepResponse(
 
 @RestController
 @RequestMapping("/api/goals")
-class GoalController(private val goalService: GoalService) {
+class GoalController(
+    private val goalService: GoalService,
+    private val geminiService: GeminiService
+) {
 
     @GetMapping("/{userId}")
     fun getGoals(@PathVariable userId: Long): ResponseEntity<List<GoalResponse>> {
@@ -66,9 +70,53 @@ class GoalController(private val goalService: GoalService) {
     }
 
     @PostMapping
-    fun createGoal(@RequestBody request: CreateGoalRequest): ResponseEntity<GoalResponse> {
-        val goal = goalService.createGoal(request.userId, request.title, request.deadline)
-        return ResponseEntity.ok(goal.toResponse())
+    fun createGoal(@RequestBody request: CreateGoalRequest): ResponseEntity<Any> {
+        return try {
+            val goal = goalService.createGoal(request.userId, request.title, request.deadline)
+
+            // AI генерирует шаги
+            try {
+                val generatedSteps = geminiService.generateGoalSteps(request.title, request.deadline)
+                val steps = generatedSteps.map {
+                    GoalStep(
+                        stepNumber = it.stepNumber,
+                        title = it.title,
+                        deadline = it.deadline
+                    )
+                }
+                val updatedGoal = goalService.updateSteps(goal.id, steps)
+                ResponseEntity.ok(updatedGoal.toResponse())
+            } catch (e: Exception) {
+                // Если AI не сработал — возвращаем цель без шагов
+                ResponseEntity.ok(goal.toResponse())
+            }
+        } catch (e: Exception) {
+            ResponseEntity.badRequest().body(mapOf("error" to e.message))
+        }
+    }
+
+    @PostMapping("/{goalId}/generate-steps")
+    fun generateSteps(@PathVariable goalId: Long): ResponseEntity<Any> {
+        return try {
+            val goals = goalService.getGoals(0) // нужен goalId
+            val goal = goalService.getGoalById(goalId)
+            val generatedSteps = geminiService.generateGoalSteps(goal.title, goal.deadline?.toString())
+            val steps = generatedSteps.map {
+                GoalStep(
+                    stepNumber = it.stepNumber,
+                    title = it.title,
+                    deadline = it.deadline
+                )
+            }
+            val updatedGoal = goalService.updateSteps(goalId, steps)
+            ResponseEntity.ok(updatedGoal.toResponse())
+        } catch (e: Exception) {
+            val errorMessage = when {
+                e.message?.contains("429") == true -> "AI перегружен. Попробуйте позже."
+                else -> e.message
+            }
+            ResponseEntity.badRequest().body(mapOf("error" to errorMessage))
+        }
     }
 
     @PutMapping("/{goalId}/steps")
