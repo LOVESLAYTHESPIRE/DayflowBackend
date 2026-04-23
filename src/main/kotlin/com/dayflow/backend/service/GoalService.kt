@@ -6,8 +6,10 @@ import com.dayflow.backend.repository.GoalRepository
 import com.dayflow.backend.repository.GoalStepRepository
 import com.dayflow.backend.repository.UserRepository
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 
 @Service
+@Transactional
 class GoalService(
     private val goalRepository: GoalRepository,
     private val goalStepRepository: GoalStepRepository,
